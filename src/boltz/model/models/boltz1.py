@@ -193,16 +193,18 @@ class Boltz1(LightningModule):
                 **msa_args,
             )
         self.pairformer_module = PairformerModule(token_s, token_z, **pairformer_args)
-        if compile_pairformer:
-            # Big models hit the default cache limit (8)
-            self.is_pairformer_compiled = True
-            torch._dynamo.config.cache_size_limit = 512
-            torch._dynamo.config.accumulated_cache_size_limit = 512
-            self.pairformer_module = torch.compile(
-                self.pairformer_module,
-                dynamic=False,
-                fullgraph=False,
-            )
+
+        # TODO: Do we actually need this?
+        # if compile_pairformer:
+        #     # Big models hit the default cache limit (8)
+        #     self.is_pairformer_compiled = True
+        #     torch._dynamo.config.cache_size_limit = 512
+        #     torch._dynamo.config.accumulated_cache_size_limit = 512
+        #     self.pairformer_module = torch.compile(
+        #         self.pairformer_module,
+        #         dynamic=False,
+        #         fullgraph=False,
+        #     )
 
         # Output modules
         use_accumulate_token_repr = (
@@ -241,6 +243,7 @@ class Boltz1(LightningModule):
                     pairformer_args=pairformer_args,
                     full_embedder_args=full_embedder_args,
                     msa_args=msa_args,
+                    compile_pairformer=compile_pairformer,
                     **confidence_model_args,
                 )
             else:
@@ -248,6 +251,7 @@ class Boltz1(LightningModule):
                     token_s,
                     token_z,
                     compute_pae=alpha_pae > 0,
+                    compile_pairformer=compile_pairformer,
                     **confidence_model_args,
                 )
             if compile_confidence:
@@ -263,6 +267,24 @@ class Boltz1(LightningModule):
 
     def setup(self, stage: str) -> None:
         """Set the model for training, validation and inference."""
+        if self.hparams.compile_pairformer and not self.is_pairformer_compiled:
+            torch._dynamo.config.cache_size_limit = 512  # noqa: SLF001
+            torch._dynamo.config.accumulated_cache_size_limit = 512  # noqa: SLF001
+            self.is_pairformer_compiled = True
+            self.pairformer_module = torch.compile(
+                self.pairformer_module,
+                dynamic=False,
+                fullgraph=False,
+            )
+            if self.confidence_prediction and self.confidence_imitate_trunk and hasattr(
+                self.confidence_module, "pairformer_module"
+            ):
+                self.confidence_module.pairformer_module = torch.compile(
+                    self.confidence_module.pairformer_module,
+                    dynamic=False,
+                    fullgraph=False,
+                )
+
         if stage == "predict" and not (
             torch.cuda.is_available()
             and torch.cuda.get_device_properties(torch.device("cuda")).major >= 8.0  # noqa: PLR2004
@@ -325,13 +347,7 @@ class Boltz1(LightningModule):
                             z, s_inputs, feats, use_kernels=self.use_kernels
                         )
 
-                    # Revert to uncompiled version for validation
-                    if self.is_pairformer_compiled and not self.training:
-                        pairformer_module = self.pairformer_module._orig_mod  # noqa: SLF001
-                    else:
-                        pairformer_module = self.pairformer_module
-
-                    s, z = pairformer_module(
+                    s, z = self.pairformer_module(
                         s,
                         z,
                         mask=mask,

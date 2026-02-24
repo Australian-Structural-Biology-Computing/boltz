@@ -75,7 +75,7 @@ class Boltz2(LightningModule):
         validate_structure: bool = True,
         atoms_per_window_queries: int = 32,
         atoms_per_window_keys: int = 128,
-        compile_pairformer: bool = False,
+        compile_pairformer: bool = True,
         compile_structure: bool = False,
         compile_confidence: bool = False,
         compile_affinity: bool = False,
@@ -240,13 +240,14 @@ class Boltz2(LightningModule):
                 fullgraph=False,
             )
         self.pairformer_module = PairformerModule(token_s, token_z, **pairformer_args)
-        if compile_pairformer:
-            self.is_pairformer_compiled = True
-            self.pairformer_module = torch.compile(
-                self.pairformer_module,
-                dynamic=False,
-                fullgraph=False,
-            )
+        # TODO: Do we actually need this?
+        # if compile_pairformer:
+        #     self.is_pairformer_compiled = True
+        #     self.pairformer_module = torch.compile(
+        #         self.pairformer_module,
+        #         dynamic=False,
+        #         fullgraph=False,
+        #     )
 
         self.checkpoint_diffusion_conditioning = checkpoint_diffusion_conditioning
         self.diffusion_conditioning = DiffusionConditioning(
@@ -311,6 +312,7 @@ class Boltz2(LightningModule):
                 cyclic_pos_enc=cyclic_pos_enc,
                 conditioning_cutoff_min=conditioning_cutoff_min,
                 conditioning_cutoff_max=conditioning_cutoff_max,
+                compile_pairformer=compile_pairformer,
                 **confidence_model_args,
             )
             if compile_confidence:
@@ -359,6 +361,24 @@ class Boltz2(LightningModule):
 
     def setup(self, stage: str) -> None:
         """Set the model for training, validation and inference."""
+        if self.hparams.compile_pairformer and not self.is_pairformer_compiled:
+            self.is_pairformer_compiled = True
+            self.pairformer_module = torch.compile(
+                self.pairformer_module,
+                dynamic=False,
+                fullgraph=False,
+            )
+            if self.confidence_prediction and hasattr(
+                self.confidence_module, "pairformer_stack"
+            ):
+                torch._dynamo.config.cache_size_limit = 512
+                torch._dynamo.config.accumulated_cache_size_limit = 512
+                self.confidence_module.pairformer_stack = torch.compile(
+                    self.confidence_module.pairformer_stack,
+                    dynamic=False,
+                    fullgraph=False,
+                )
+
         if stage == "predict" and not (
             torch.cuda.is_available()
             and torch.cuda.get_device_properties(torch.device("cuda")).major >= 8.0  # noqa: PLR2004
@@ -474,13 +494,7 @@ class Boltz2(LightningModule):
                             z, s_inputs, feats, use_kernels=self.use_kernels
                         )
 
-                        # Revert to uncompiled version for validation
-                        if self.is_pairformer_compiled and not self.training:
-                            pairformer_module = self.pairformer_module._orig_mod  # noqa: SLF001
-                        else:
-                            pairformer_module = self.pairformer_module
-
-                        s, z = pairformer_module(
+                        s, z = self.pairformer_module(
                             s,
                             z,
                             mask=mask,

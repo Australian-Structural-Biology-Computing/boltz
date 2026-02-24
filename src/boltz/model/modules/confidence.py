@@ -138,16 +138,17 @@ class ConfidenceModule(nn.Module):
                 token_z,
                 **pairformer_args,
             )
-            if compile_pairformer:
-                # Big models hit the default cache limit (8)
-                self.is_pairformer_compiled = True
-                torch._dynamo.config.cache_size_limit = 512
-                torch._dynamo.config.accumulated_cache_size_limit = 512
-                self.pairformer_module = torch.compile(
-                    self.pairformer_module,
-                    dynamic=False,
-                    fullgraph=False,
-                )
+            # TODO: Do we actually need this?
+            # if compile_pairformer:
+            #     # Big models hit the default cache limit (8)
+            #     self.is_pairformer_compiled = True
+            #     torch._dynamo.config.cache_size_limit = 512
+            #     torch._dynamo.config.accumulated_cache_size_limit = 512
+            #     self.pairformer_module = torch.compile(
+            #         self.pairformer_module,
+            #         dynamic=False,
+            #         fullgraph=False,
+            #     )
 
             self.final_s_norm = nn.LayerNorm(token_s)
             self.final_z_norm = nn.LayerNorm(token_z)
