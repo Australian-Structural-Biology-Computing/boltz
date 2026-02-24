@@ -1040,6 +1040,31 @@ def cli() -> None:
     help="Compile the pairformer module with torch.compile. Default is False.",
 )
 @click.option(
+    "--compile_structure",
+    is_flag=True,
+    help="Compile the structure score model with torch.compile. Default is False.",
+)
+@click.option(
+    "--compile_msa",
+    is_flag=True,
+    help="Compile the MSA module with torch.compile. Default is False.",
+)
+@click.option(
+    "--compile_confidence",
+    is_flag=True,
+    help="Compile the confidence module with torch.compile. Default is False.",
+)
+@click.option(
+    "--compile_affinity",
+    is_flag=True,
+    help="Compile the affinity module with torch.compile. Default is False.",
+)
+@click.option(
+    "--compile_templates",
+    is_flag=True,
+    help="Compile the templates module with torch.compile. Default is False.",
+)
+@click.option(
     "--write_embeddings",
     is_flag=True,
     help=" to dump the s and z embeddings into a npz file. Default is False.",
@@ -1082,6 +1107,11 @@ def predict(  # noqa: C901, PLR0915, PLR0912
     num_subsampled_msa: int = 1024,
     no_kernels: bool = False,
     compile_pairformer: bool = False,
+    compile_structure: bool = False,
+    compile_msa: bool = False,
+    compile_confidence: bool = False,
+    compile_affinity: bool = False,
+    compile_templates: bool = False,
     write_embeddings: bool = False,
 ) -> None:
     """Run predictions with Boltz."""
@@ -1317,19 +1347,41 @@ def predict(  # noqa: C901, PLR0915, PLR0912
         steering_args.physical_guidance_update = use_potentials
 
         model_cls = Boltz2 if model == "boltz2" else Boltz1
-        model_module = model_cls.load_from_checkpoint(
-            checkpoint,
-            strict=True,
-            predict_args=predict_args,
-            map_location="cpu",
-            diffusion_process_args=asdict(diffusion_params),
-            ema=False,
-            use_kernels=not no_kernels,
-            compile_pairformer=compile_pairformer,
-            pairformer_args=asdict(pairformer_args),
-            msa_args=asdict(msa_args),
-            steering_args=asdict(steering_args),
-        )
+        if model == "boltz2":
+            model_module = model_cls.load_from_checkpoint(
+                checkpoint,
+                strict=True,
+                predict_args=predict_args,
+                map_location="cpu",
+                diffusion_process_args=asdict(diffusion_params),
+                ema=False,
+                use_kernels=not no_kernels,
+                compile_pairformer=compile_pairformer,
+                compile_structure=compile_structure,
+                compile_msa=compile_msa,
+                compile_confidence=compile_confidence,
+                compile_affinity=compile_affinity,
+                compile_templates=compile_templates,
+                pairformer_args=asdict(pairformer_args),
+                msa_args=asdict(msa_args),
+                steering_args=asdict(steering_args),
+            )
+        else:
+            model_module = model_cls.load_from_checkpoint(
+                checkpoint,
+                strict=True,
+                predict_args=predict_args,
+                map_location="cpu",
+                diffusion_process_args=asdict(diffusion_params),
+                ema=False,
+                use_kernels=not no_kernels,
+                compile_pairformer=compile_pairformer,
+                compile_structure=compile_structure,
+                compile_confidence=compile_confidence,
+                pairformer_args=asdict(pairformer_args),
+                msa_args=asdict(msa_args),
+                steering_args=asdict(steering_args),
+            )
         model_module.eval()
 
         # Compute structure predictions
@@ -1403,6 +1455,11 @@ def predict(  # noqa: C901, PLR0915, PLR0912
             diffusion_process_args=asdict(diffusion_params),
             ema=False,
             compile_pairformer=compile_pairformer,
+            compile_structure=compile_structure,
+            compile_msa=compile_msa,
+            compile_confidence=compile_confidence,
+            compile_affinity=compile_affinity,
+            compile_templates=compile_templates,
             pairformer_args=asdict(pairformer_args),
             msa_args=asdict(msa_args),
             steering_args=asdict(steering_args),

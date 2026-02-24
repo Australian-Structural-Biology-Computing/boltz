@@ -158,6 +158,9 @@ class Boltz2(LightningModule):
         self.is_pairformer_compiled = False
         self.is_msa_compiled = False
         self.is_template_compiled = False
+        self.is_structure_compiled = False
+        self.is_confidence_compiled = False
+        self.is_affinity_compiled = False
 
         # Kernels
         self.use_kernels = use_kernels
@@ -219,26 +222,12 @@ class Boltz2(LightningModule):
                 self.template_module = TemplateV2Module(token_z, **template_args)
             else:
                 self.template_module = TemplateModule(token_z, **template_args)
-            if compile_templates:
-                self.is_template_compiled = True
-                self.template_module = torch.compile(
-                    self.template_module,
-                    dynamic=False,
-                    fullgraph=False,
-                )
 
         self.msa_module = MSAModule(
             token_z=token_z,
             token_s=token_s,
             **msa_args,
         )
-        if compile_msa:
-            self.is_msa_compiled = True
-            self.msa_module = torch.compile(
-                self.msa_module,
-                dynamic=False,
-                fullgraph=False,
-            )
         self.pairformer_module = PairformerModule(token_s, token_z, **pairformer_args)
         # TODO: Do we actually need this?
         # if compile_pairformer:
@@ -281,7 +270,7 @@ class Boltz2(LightningModule):
                 "atoms_per_window_keys": atoms_per_window_keys,
                 **score_model_args,
             },
-            compile_score=compile_structure,
+            compile_score=False,
             **diffusion_process_args,
         )
         self.distogram_module = DistogramModule(
@@ -315,10 +304,6 @@ class Boltz2(LightningModule):
                 compile_pairformer=compile_pairformer,
                 **confidence_model_args,
             )
-            if compile_confidence:
-                self.confidence_module = torch.compile(
-                    self.confidence_module, dynamic=False, fullgraph=False
-                )
 
         if self.affinity_prediction:
             if self.affinity_ensemble:
@@ -332,23 +317,12 @@ class Boltz2(LightningModule):
                     token_z,
                     **affinity_model_args2,
                 )
-                if compile_affinity:
-                    self.affinity_module1 = torch.compile(
-                        self.affinity_module1, dynamic=False, fullgraph=False
-                    )
-                    self.affinity_module2 = torch.compile(
-                        self.affinity_module2, dynamic=False, fullgraph=False
-                    )
             else:
                 self.affinity_module = AffinityModule(
                     token_s,
                     token_z,
                     **affinity_model_args,
                 )
-                if compile_affinity:
-                    self.affinity_module = torch.compile(
-                        self.affinity_module, dynamic=False, fullgraph=False
-                    )
 
         # Remove grad from weights they are not trained for ddp
         if not structure_prediction_training:
@@ -375,6 +349,58 @@ class Boltz2(LightningModule):
                 torch._dynamo.config.accumulated_cache_size_limit = 512
                 self.confidence_module.pairformer_stack = torch.compile(
                     self.confidence_module.pairformer_stack,
+                    dynamic=False,
+                    fullgraph=False,
+                )
+
+        if self.hparams.compile_templates and self.use_templates and not self.is_template_compiled:
+            self.is_template_compiled = True
+            self.template_module = torch.compile(
+                self.template_module,
+                dynamic=False,
+                fullgraph=False,
+            )
+
+        if self.hparams.compile_msa and not self.is_msa_compiled:
+            self.is_msa_compiled = True
+            self.msa_module = torch.compile(
+                self.msa_module,
+                dynamic=False,
+                fullgraph=False,
+            )
+
+        if self.hparams.compile_structure and not self.is_structure_compiled:
+            self.is_structure_compiled = True
+            self.structure_module.score_model = torch.compile(
+                self.structure_module.score_model,
+                dynamic=False,
+                fullgraph=False,
+            )
+
+        if self.hparams.compile_confidence and self.confidence_prediction and not self.is_confidence_compiled:
+            self.is_confidence_compiled = True
+            self.confidence_module = torch.compile(
+                self.confidence_module,
+                dynamic=False,
+                fullgraph=False,
+            )
+
+        if self.hparams.compile_affinity and self.affinity_prediction and not self.is_affinity_compiled:
+            self.is_affinity_compiled = True
+            if self.affinity_ensemble:
+                self.affinity_module1 = torch.compile(
+                    self.affinity_module1,
+                    dynamic=False,
+                    fullgraph=False,
+                )
+                self.affinity_module2 = torch.compile(
+                    self.affinity_module2,
+                    dynamic=False,
+                    fullgraph=False,
+                )
+            else:
+                self.affinity_module = torch.compile(
+                    self.affinity_module,
                     dynamic=False,
                     fullgraph=False,
                 )

@@ -149,6 +149,8 @@ class Boltz1(LightningModule):
         self.min_dist = min_dist
         self.max_dist = max_dist
         self.is_pairformer_compiled = False
+        self.is_structure_compiled = False
+        self.is_confidence_compiled = False
 
         # Input projections
         s_input_dim = (
@@ -223,7 +225,7 @@ class Boltz1(LightningModule):
                 "atom_feature_dim": atom_feature_dim,
                 **score_model_args,
             },
-            compile_score=compile_structure,
+            compile_score=False,
             accumulate_token_repr=use_accumulate_token_repr,
             **diffusion_process_args,
         )
@@ -254,10 +256,6 @@ class Boltz1(LightningModule):
                     compile_pairformer=compile_pairformer,
                     **confidence_model_args,
                 )
-            if compile_confidence:
-                self.confidence_module = torch.compile(
-                    self.confidence_module, dynamic=False, fullgraph=False
-                )
 
         # Remove grad from weights they are not trained for ddp
         if not structure_prediction_training:
@@ -284,6 +282,22 @@ class Boltz1(LightningModule):
                     dynamic=False,
                     fullgraph=False,
                 )
+
+        if self.hparams.compile_structure and not self.is_structure_compiled:
+            self.is_structure_compiled = True
+            self.structure_module.score_model = torch.compile(
+                self.structure_module.score_model,
+                dynamic=False,
+                fullgraph=False,
+            )
+
+        if self.hparams.compile_confidence and self.confidence_prediction and not self.is_confidence_compiled:
+            self.is_confidence_compiled = True
+            self.confidence_module = torch.compile(
+                self.confidence_module,
+                dynamic=False,
+                fullgraph=False,
+            )
 
         if stage == "predict" and not (
             torch.cuda.is_available()
