@@ -335,6 +335,13 @@ class Boltz2(LightningModule):
 
     def setup(self, stage: str) -> None:
         """Set the model for training, validation and inference."""
+        if self.hparams.compile_pairformer and self.use_kernels:
+            try:
+                import cuequivariance_ops_torch as _cueq_ops
+                _cueq_ops.init_triton_cache()
+            except (ImportError, AttributeError):
+                pass
+
         if self.hparams.compile_pairformer and not self.is_pairformer_compiled:
             self.is_pairformer_compiled = True
             self.pairformer_module = torch.compile(

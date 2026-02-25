@@ -265,6 +265,13 @@ class Boltz1(LightningModule):
 
     def setup(self, stage: str) -> None:
         """Set the model for training, validation and inference."""
+        if self.hparams.compile_pairformer and self.use_kernels:
+            try:
+                import cuequivariance_ops_torch as _cueq_ops
+                _cueq_ops.init_triton_cache()
+            except (ImportError, AttributeError):
+                pass
+
         if self.hparams.compile_pairformer and not self.is_pairformer_compiled:
             torch._dynamo.config.cache_size_limit = 512  # noqa: SLF001
             torch._dynamo.config.accumulated_cache_size_limit = 512  # noqa: SLF001
