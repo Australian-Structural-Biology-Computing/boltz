@@ -917,6 +917,17 @@ def cli() -> None:
     default=1,
 )
 @click.option(
+    "--token_budget",
+    type=int,
+    help=(
+        "Dynamic batching budget (residues). When set, batch size is chosen "
+        "automatically per batch so that batch_size * N_max^2 <= token_budget^2. "
+        "Overrides --batch_size for boltz2. A good starting value is the token "
+        "count of your largest input."
+    ),
+    default=None,
+)
+@click.option(
     "--override",
     is_flag=True,
     help="Whether to override existing found predictions. Default is False.",
@@ -1065,6 +1076,7 @@ def predict(  # noqa: C901, PLR0915, PLR0912
     output_format: Literal["pdb", "mmcif"] = "mmcif",
     num_workers: int = 2,
     batch_size: int = 1,
+    token_budget: Optional[int] = None,
     override: bool = False,
     seed: Optional[int] = None,
     use_msa_server: bool = False,
@@ -1276,6 +1288,11 @@ def predict(  # noqa: C901, PLR0915, PLR0912
 
         # Create data module
         if model == "boltz2":
+            if token_budget is not None:
+                click.echo(
+                    f"Dynamic batching enabled: token_budget={token_budget}. "
+                    "--batch_size is ignored."
+                )
             data_module = Boltz2InferenceDataModule(
                 manifest=processed.manifest,
                 target_dir=processed.targets_dir,
@@ -1283,6 +1300,7 @@ def predict(  # noqa: C901, PLR0915, PLR0912
                 mol_dir=mol_dir,
                 num_workers=num_workers,
                 batch_size=batch_size,
+                token_budget=token_budget,
                 constraints_dir=processed.constraints_dir,
                 template_dir=processed.template_dir,
                 extra_mols_dir=processed.extra_mols_dir,
