@@ -1307,6 +1307,10 @@ def predict(  # noqa: C901, PLR0915, PLR0912
                 override_method=method,
             )
         else:
+            if batch_size > 1:
+                click.echo(
+                    "Warning: --batch_size is ignored for boltz1 (always uses 1)."
+                )
             data_module = BoltzInferenceDataModule(
                 manifest=processed.manifest,
                 target_dir=processed.targets_dir,
@@ -1389,6 +1393,7 @@ def predict(  # noqa: C901, PLR0915, PLR0912
             mol_dir=mol_dir,
             num_workers=num_workers,
             batch_size=batch_size,
+            token_budget=token_budget,
             constraints_dir=processed.constraints_dir,
             template_dir=processed.template_dir,
             extra_mols_dir=processed.extra_mols_dir,
